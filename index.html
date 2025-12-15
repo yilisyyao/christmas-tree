@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>森绿微风粒子圣诞树</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #050f0a; /* 极深墨绿黑色背景，营造森林夜晚感 */
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            display: block;
+        }
+        .ui-layer {
+            position: absolute;
+            bottom: 30px;
+            left: 0;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="ui-layer">
+        <p class="text-green-200 text-opacity-60 text-sm font-light tracking-[0.2em] uppercase">
+            Forest Breeze Particle Tree
+        </p>
+    </div>
+
+    <canvas id="treeCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('treeCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let particles = [];
+        
+        // 森绿色系调色板：从深松绿到嫩叶绿
+        const colors = [
+            '#0f3d0f', // 深森林绿
+            '#1e591e', // 松绿
+            '#2d7a3d', // 经典绿
+            '#4ca64c', // 草绿
+            '#8fbc8f', // 灰绿高光
+            '#a8e6a8', // 嫩绿亮部
+            '#c2f0c2'  // 极亮反光
+        ];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // 3D 投影参数
+        const perspective = 800; // 透视距离
+        
+        class Particle {
+            constructor() {
+                this.init();
+            }
+
+            init() {
+                // 定义树的层数结构 (这里定义5层)
+                // 每一层是一个圆锥台
+                const layers = 5;
+                // 随机选择粒子属于哪一层 (越往下粒子越多)
+                const layerIndex = Math.floor(Math.pow(Math.random(), 0.8) * layers);
+                
+                // 计算该层的高度范围 (y轴，向上为负)
+                // 树的总高度约为 height * 0.7
+                const treeHeight = Math.min(width, height) * 0.7;
+                const layerHeight = treeHeight / layers;
+                
+                // 每一层的起始 Y (从顶部到底部)
+                // 我们让层与层之间有点重叠
+                const startY = -treeHeight / 2 + layerIndex * layerHeight * 0.9;
+                
+                // 粒子在该层内的相对位置 (0 ~ 1)
+                const layerProgress = Math.random();
+                
+                // 粒子的实际 3D 坐标
+                // Y: 垂直位置 (从上往下增加)
+                this.y = startY + layerProgress * layerHeight;
+
+                // 计算当前高度对应的树冠半径 (圆锥形状)
+                // 越往下越宽
+                // 归一化高度 (0: 树顶, 1: 树底)
+                const normalizedY = (this.y + treeHeight/2) / treeHeight;
+                // 每一层的最大半径也受层级影响，形成层叠感
+                const maxRadius = (normalizedY * 200 + layerIndex * 15) * (Math.min(width, height) / 800);
+                
+                // 角度 (0 ~ 360)
+                const angle = Math.random() * Math.PI * 2;
+                
+                // 半径分布：主要集中在表面，形成“轮廓”
+                // Math.sqrt(Math.random()) 均匀分布在圆内
+                // Math.pow(Math.random(), 0.2) 推向边缘
+                let r = maxRadius * Math.pow(Math.random(), 0.3);
+                // 强制一部分粒子在最边缘
+                if (Math.random() > 0.8) r = maxRadius;
+
+                this.x = Math.cos(angle) * r;
+                this.z = Math.sin(angle) * r; // 深度
+
+                // 保存原始坐标用于动画计算
+                this.baseX = this.x;
+                this.baseY = this.y;
+                this.baseZ = this.z;
+
+                // 物理属性
+                this.sizeBase = Math.random() * 2.5 + 0.5;
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.alpha = Math.random() * 0.6 + 0.4;
+                
+                // 闪烁/摆动相位
+                this.offset = Math.random() * 100;
+                
+                // 为顶部的粒子加点“雪”或“星星”的亮色（很少量）
+                if (layerIndex === 0 && Math.random() > 0.9) {
+                    this.color = '#ffeb3b'; // 金色微粒
+                    this.sizeBase += 1;
+                }
+            }
+
+            draw(ctx, time, wind) {
+                // 1. 应用风力动画 (Wind Animation)
+                // 树越靠上 (y越小/负值越大)，受风影响越大
+                // 树的底部 (y较大)，几乎不动
+                // 坐标系：y=0 是树中心。需要把 y 转换成“离地高度”
+                const treeBaseY = height/2 + 200; // 假设地面位置
+                // 距离树底的距离系数 (0: 底部, 1: 顶部)
+                // 简单的归一化: this.baseY 范围大概是 -300 到 300
+                const heightFactor = Math.max(0, (350 - this.baseY) / 700);
+                
+                // 风的摆动公式：正弦波 + 噪点
+                // x方向的偏移
+                const sway = Math.sin(time * 1.5 + this.baseY * 0.01 + this.offset) * wind * Math.pow(heightFactor, 2.5);
+                
+                // 简单的旋转矩阵 (绕 Y 轴缓慢旋转，展示 3D 结构)
+                const rotateSpeed = time * 0.2;
+                let rx = this.baseX * Math.cos(rotateSpeed) - this.baseZ * Math.sin(rotateSpeed);
+                let rz = this.baseX * Math.sin(rotateSpeed) + this.baseZ * Math.cos(rotateSpeed);
+
+                // 加上风的位移
+                rx += sway;
+                // 风也会让树稍微弯曲 (Y轴变化微乎其微，忽略)
+
+                // 2. 3D 透视投影 (Perspective Projection)
+                // scale = perspective / (perspective + z)
+                // 这里的 z 是 rz
+                const scale = perspective / (perspective + rz + 400); // +400 把树推远一点
+                
+                const screenX = width / 2 + rx * scale;
+                const screenY = height / 2 + this.baseY * scale;
+
+                // 3. 绘制
+                ctx.beginPath();
+                // 根据 scale 调整大小，近大远小
+                const size = this.sizeBase * scale;
+                ctx.arc(screenX, screenY, size, 0, Math.PI * 2);
+                
+                // 颜色和透明度
+                // 根据 Z 轴深度调整亮度/透明度 (Fog effect)
+                // 越远越暗，越透明
+                const depthAlpha = this.alpha * (scale * 0.8);
+                
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = Math.max(0, Math.min(1, depthAlpha));
+                ctx.fill();
+            }
+        }
+
+        // 初始化
+        function init() {
+            particles = [];
+            // 创建 4000 个粒子
+            for (let i = 0; i < 4000; i++) {
+                particles.push(new Particle());
+            }
+            
+            // 加一颗顶部的星星 (特殊的粒子)
+            // 简单起见，我们在 draw 里手动画或者用颜色区分
+        }
+
+        init();
+
+        let time = 0;
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+            
+            // 启用叠加模式，让高光更亮
+            ctx.globalCompositeOperation = "lighter";
+
+            time += 0.01;
+
+            // 动态风力 (Wind Strength)
+            // 风不是恒定的，是一阵一阵的
+            // 基础风力 + 阵风
+            const wind = 40 + Math.sin(time * 0.5) * 30;
+
+            // 按照 Z 轴排序粒子，确保正确的遮挡关系 (Painter's Algorithm)
+            // 虽然 globalCompositeOperation 'lighter' 不太需要排序，
+            // 但如果改回 normal 模式，排序会让立体感更好。
+            // 这里的粒子坐标是在 draw 里实时算的，简单的做法是不排序直接画，或者预计算。
+            // 为了性能和 glittering 效果，我们暂时不严格排序。
+
+            particles.forEach(p => {
+                p.draw(ctx, time, wind);
+            });
+            
+            // 恢复混合模式
+            ctx.globalCompositeOperation = "source-over";
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+        
+        // 点击刷新
+        canvas.addEventListener('click', init);
+
+    </script>
+</body>
+</html>
